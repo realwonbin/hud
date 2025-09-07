@@ -1,0 +1,418 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>IGC/GPX HUD – Ultra (Chroma+LayoutSafe, bb-fix)</title>
+<style>
+  :root{
+    --bg:#000000;       /* chroma-key background */
+    --fg:#ffffff;
+    --accent:#00e0ff;
+    --scale:1.25;
+    --margin:36px;
+    --gap:18;
+    --plate:.3;
+    --stroke:.3;
+    --lineextra:10;     /* extra line gap pixels to prevent overlap */
+  }
+  html,body{margin:0;height:100%;background:var(--bg);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",Segoe UI,Roboto,Arial}
+  #c{position:fixed;inset:0;display:block;background:var(--bg)}
+  #ui{position:fixed;left:0;right:0;bottom:0;padding:10px 12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:rgba(0,0,0,.45);backdrop-filter:blur(6px);z-index:30;color:#ddd}
+  input,select,button{font-size:16px;padding:6px 9px;border-radius:10px;border:1px solid #444;background:#111;color:#eee}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;background:#111;border:1px solid #333}
+  #hud{position:fixed;left:0;right:0;top:0;padding:8px 12px;color:#bbb;background:linear-gradient(180deg,rgba(0,0,0,.45),rgba(0,0,0,0));z-index:30;display:flex;justify-content:space-between;align-items:center}
+  #prog{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(64px + env(safe-area-inset-bottom));width:min(90vw,720px);padding:10px;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);border-radius:14px;color:#eee;z-index:40;display:none}
+  #bar{height:8px;background:#222;border-radius:6px;overflow:hidden;margin-top:6px}
+  #fill{height:100%;width:0;background:linear-gradient(90deg,#00e0ff,#4df);transition:width .15s}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .sep{width:1px;height:22px;background:#333;margin:0 6px;border-radius:1px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div class="row">
+    <span id="caps" class="pill">캡처: — · 인코더: —</span>
+    <span id="meta" class="pill">길이: — · 포인트: —</span>
+    <span id="dt" class="pill">Δt: —s</span>
+  </div>
+  <div class="row">
+    <button id="demo">데모</button>
+    <button id="preview" disabled>미리보기</button>
+    <button id="export" disabled>MP4/WEBM 내보내기</button>
+    <button id="stop" disabled>정지</button>
+  </div>
+</div>
+
+<div id="prog">
+  <div><b id="status">준비중…</b> <span id="eta"></span></div>
+  <div id="bar"><div id="fill"></div></div>
+</div>
+
+<section id="ui">
+  <label>파일(IGC/GPX) <input id="file" type="file" accept=".igc,.gpx,text/plain,application/gpx+xml"/></label>
+  <span class="sep"></span>
+  <label>레이아웃
+    <select id="layout"><option value="lb" selected>좌하</option><option value="rb">우하</option><option value="lt">좌상</option><option value="rt">우상</option><option value="bb">하단 바</option></select>
+  </label>
+  <label>표시형식
+    <select id="format"><option value="stack" selected>스택</option><option value="inline">인라인</option></select>
+  </label>
+  <label>순서
+    <select id="order"><option value="A,V,S" selected>ALT→VARIO→SPEED</option><option value="S,V,A">SPEED→VARIO→ALT</option></select>
+  </label>
+  <label>폰트 <input id="fscale" type="range" min="0.7" max="1.8" step="0.05" value="1.25"/></label>
+  <label>여백(px) <input id="margin" type="number" value="36" min="0" max="200"/></label>
+  <label>간격(px) <input id="gap" type="number" value="18" min="0" max="120"/></label>
+  <label>행간 보정(px) <input id="lineextra" type="range" min="0" max="40" step="1" value="10"/></label>
+  <span class="sep"></span>
+  <label>단위
+    <select id="units"><option value="metric" selected>km/h · m · m/s</option><option value="aviation">kt · ft · ft/min</option></select>
+  </label>
+  <label>플레이트 <input id="plate" type="range" min="0" max="0.5" step="0.05" value="0.3"/></label>
+  <label>아웃라인 <input id="stroke" type="range" min="0" max="0.6" step="0.05" value="0.3"/></label>
+  <span class="sep"></span>
+  <label>고도 소스
+    <select id="altSrc"><option value="auto" selected>자동</option><option value="gps">IGC GPS</option><option value="press">IGC Pressure</option></select>
+  </label>
+  <label>고도 스케일
+    <select id="altScale"><option value="auto" selected>자동</option><option value="1">1×</option><option value="0.1">0.1×</option><option value="0.01">0.01×</option></select>
+  </label>
+  <label>고도 오프셋(m) <input id="altOffset" type="number" value="0" step="1" style="width:6em"/></label>
+  <span class="sep"></span>
+  <label>속도 소스
+    <select id="spdSrc"><option value="calc" selected>좌표로 계산</option><option value="gpx">GPX &lt;speed&gt; 우선</option></select>
+  </label>
+  <label>스피드 스무딩(초) <input id="spdSmoothSec" type="number" value="3" min="0" max="20" step="1" style="width:5.5em"/></label>
+  <label>속도 상한(km/h) <input id="speedCap" type="number" value="120" min="10" max="300" step="5" style="width:6em"/></label>
+  <span class="sep"></span>
+  <label>재생속도
+    <select id="rate"><option>1.0</option><option>0.5</option><option>2.0</option></select>
+  </label>
+  <label>FPS
+    <select id="fps"><option>10</option><option selected>15</option><option>20</option><option>30</option></select>
+  </label>
+  <label>해상도
+    <select id="res"><option value="1280x720">1280×720</option><option value="1920x1080" selected>1920×1080</option><option value="1080x1080">1080×1080</option></select>
+  </label>
+  <label>범위
+    <input id="trimStart" type="number" value="0" step="1" min="0" style="width:5em"/>s ~
+    <input id="trimEnd" type="number" value="0" step="1" min="0" style="width:5em"/>s (0은 전체)
+  </label>
+  <span class="sep"></span>
+  <label>크로마키 색상 <input id="chroma" type="color" value="#00ff00"/></label>
+  <button id="presetBlue">블루</button>
+  <button id="presetGreen">그린</button>
+  <button id="presetMag">마젠타</button>
+</section>
+
+<script>
+// ---- Capability check ----
+const cap = {capture: !!HTMLCanvasElement.prototype.captureStream, mr: !!window.MediaRecorder, mp4:false, webm:false};
+if(cap.mr){ cap.mp4 = MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('video/mp4'); cap.webm = MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('video/webm'); }
+document.getElementById('caps').textContent = `캡처: ${cap.capture?'OK':'NO'} · 인코더: ${cap.mr? (cap.mp4?'MP4':(cap.webm?'WEBM':'—')):'—'}`;
+
+// ---- Utils ----
+const toRad=x=>x*Math.PI/180;
+function haversine(lat1,lon1,lat2,lon2){ const R=6371000; const dLat=toRad(lat2-lat1), dLon=toRad(lon2-lon1); const a=Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2; return 2*R*Math.asin(Math.sqrt(a)); }
+const movAvg=(arr,w=1)=>{ if(w<=1||!Number.isFinite(w)) return arr.slice(); const o=[],q=[]; let s=0; for(let i=0;i<arr.length;i++){ q.push(arr[i]); s+=arr[i]; if(q.length>w){ s-=q.shift(); } o.push(s/Math.min(q.length,w)); } return o; };
+function fmtTime(s){ s=Math.max(0,Math.round(s)); const m=Math.floor(s/60); const ss=String(s%60).padStart(2,'0'); return `${m}:${ss}`; }
+function median(a){ const b=a.slice().sort((x,y)=>x-y); const m=Math.floor(b.length/2); return b.length%2?b[m]:(b[m-1]+b[m])/2; }
+
+// ---- Parsers ----
+async function parseGPX(file){
+  const xmlText=await file.text();
+  const doc=new DOMParser().parseFromString(xmlText,"application/xml");
+  const pts=[...doc.getElementsByTagName("trkpt")];
+  const rows=[];
+  for(const p of pts){
+    const lat=parseFloat(p.getAttribute("lat"));
+    const lon=parseFloat(p.getAttribute("lon"));
+    const ele=parseFloat(p.getElementsByTagName("ele")[0]?.textContent||"0");
+    const tISO=p.getElementsByTagName("time")[0]?.textContent;
+    const spdNode=p.getElementsByTagName("speed")[0];
+    const gspd=spdNode? parseFloat(spdNode.textContent) : null; // m/s
+    if(!tISO || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const t=new Date(tISO).getTime()/1000;
+    rows.push({t,lat,lon,altG:ele,altP:ele,gpxSpeed:gspd});
+  }
+  rows.sort((a,b)=>a.t-b.t); return rows;
+}
+async function parseIGC(file){
+  const text=await file.text(); const L=text.split(/\r?\n/);
+  let dd=null,mm=null,yy=null; for(const l of L){ if(l.startsWith('HFDTE')){ const m=l.match(/^HFDTE(\d{2})(\d{2})(\d{2})/); if(m){dd=+m[1];mm=+m[2];yy=+m[3]; break;} } }
+  let base; if(dd&&mm&&yy!=null){ const Y=yy<80?2000+yy:1900+yy; base=Date.UTC(Y,mm-1,dd,0,0,0)/1000; } else { const n=new Date(); base=Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate(),0,0,0)/1000; }
+  const rows=[]; let last=null, off=0;
+  for(const l of L){
+    if(!l || l[0]!=='B' || l.length<35) continue;
+    const hh=+l.slice(1,3), mi=+l.slice(3,5), ss=+l.slice(5,7);
+    const latRaw=l.slice(7,14), latH=l[14], lonRaw=l.slice(15,23), lonH=l[23];
+    const altP=parseInt(l.slice(25,30)), altG=parseInt(l.slice(30,35));
+    const latDD=+latRaw.slice(0,2), latMM=+latRaw.slice(2,4), lat_mmm=+latRaw.slice(4,7);
+    const lonDDD=+lonRaw.slice(0,3), lonMM=+lonRaw.slice(3,5), lon_mmm=+lonRaw.slice(5,8);
+    if(![hh,mi,ss,latDD,latMM,lat_mmm,lonDDD,lonMM,lon_mmm].every(Number.isFinite)) continue;
+    let lat=latDD+(latMM+lat_mmm/1000)/60; let lon=lonDDD+(lonMM+lon_mmm/1000)/60;
+    if(latH==='S') lat=-lat; if(lonH==='W') lon=-lon;
+    let t=base+hh*3600+mi*60+ss+off*86400;
+    if(last!=null && t<last-3600){ off+=1; t+=86400; } last=t;
+    rows.push({t,lat,lon,altG,altP,gpxSpeed:null});
+  }
+  rows.sort((a,b)=>a.t-b.t); return rows;
+}
+
+// ---- Derive with options ----
+let raw=null, series=null;
+function derive(rows){
+  const src=document.getElementById('altSrc').value;
+  const scaleSel=document.getElementById('altScale').value;
+  const offset=parseFloat(document.getElementById('altOffset').value)||0;
+  const spdSrc=document.getElementById('spdSrc').value;
+  const spdCap=parseFloat(document.getElementById('speedCap').value)||120;
+  // altitude
+  let alt = rows.map(r => (src==='gps')? r.altG : (src==='press')? r.altP : (Number.isFinite(r.altG)? r.altG : r.altP));
+  let scale=1;
+  if(scaleSel==='auto'){ const med=median(alt); if(med>100000) scale=0.01; else if(med>20000) scale=0.1; const diffs=[]; for(let i=1;i<alt.length;i++) diffs.push(Math.abs(alt[i]-alt[i-1])); const dmed=median(diffs)||0; if(scale===1 && dmed>80) scale=(med>10000?0.1:0.01);} else { scale=parseFloat(scaleSel); }
+  alt = alt.map(x=>x*scale + offset);
+  // speed
+  const time = rows.map(r=>r.t);
+  const diffs = []; for(let i=1;i<time.length;i++) diffs.push(time[i]-time[i-1]); const dtMed = median(diffs)||1;
+  let spdRaw = new Array(rows.length).fill(0);
+  if(spdSrc==='gpx' && rows.some(r=>r.gpxSpeed!=null)){
+    for(let i=0;i<rows.length;i++){ const v = rows[i].gpxSpeed; spdRaw[i] = (v!=null && isFinite(v)) ? v*3.6 : (i>0? spdRaw[i-1]:0); } // m/s -> km/h
+  }else{
+    for(let i=1;i<rows.length;i++){
+      const dt=time[i]-time[i-1]; const d=haversine(rows[i-1].lat,rows[i-1].lon,rows[i].lat,rows[i].lon);
+      const v = (dt>0)? (d/dt)*3.6 : 0;
+      spdRaw[i] = Math.min(spdCap, v);
+    }
+  }
+  // smoothing in seconds -> window length
+  const smoothSec = Math.max(0, parseFloat(document.getElementById('spdSmoothSec').value)||0);
+  const w = Math.max(1, Math.round(smoothSec / dtMed));
+  const spd = movAvg(spdRaw, w);
+  // vario
+  const vvs = new Array(rows.length).fill(0); for(let i=1;i<rows.length;i++){ const dt=time[i]-time[i-1]; vvs[i]=(dt>0)? (alt[i]-alt[i-1])/dt : vvs[i-1]; }
+  return {time, spd, alt, vvs, dtMed};
+}
+
+// ---- Canvas + dynamic-safe layout with 'bb' bottom-bar ----
+const cvs=document.getElementById('c'), ctx=cvs.getContext('2d');
+function setRes(w,h){ cvs.width=w; cvs.height=h; }
+function applyVars(){
+  document.documentElement.style.setProperty('--scale', document.getElementById('fscale').value);
+  document.documentElement.style.setProperty('--margin', document.getElementById('margin').value+'px');
+  document.documentElement.style.setProperty('--gap', document.getElementById('gap').value);
+  document.documentElement.style.setProperty('--plate', document.getElementById('plate').value);
+  document.documentElement.style.setProperty('--stroke', document.getElementById('stroke').value);
+  document.documentElement.style.setProperty('--lineextra', document.getElementById('lineextra').value);
+}
+function units(){ return (document.getElementById('units').value==='metric')?{s:'km/h',a:'m',v:'m/s'}:{s:'kt',a:'ft',v:'ft/min'}; }
+function conv(S,A,V){ if(document.getElementById('units').value==='metric') return {S,A,V}; return {S:S*0.539957,A:A*3.28084,V:V*196.850394}; }
+function drawText(txt,x,y,opts){ const {fill='#fff',size=40,weight=800,align='left',outline=.3}=opts||{}; ctx.font=`${weight} ${size}px -apple-system,system-ui,Arial`; ctx.textAlign=align; ctx.textBaseline='alphabetic'; if(outline>0){ ctx.lineWidth=Math.max(1,size*0.06*outline); ctx.strokeStyle='rgba(0,0,0,.85)'; ctx.strokeText(txt,x,y);} ctx.fillStyle=fill; ctx.fillText(txt,x,y); }
+function numTxt(n,dec,group){ const s=(dec>0)? (Math.round(n*Math.pow(10,dec))/Math.pow(10,dec)).toFixed(dec) : String(Math.round(n)); if(!group) return s; return s.replace(/\B(?=(\d{3})+(?!\d))/g,'\u2009'); }
+
+function drawHUD(spd,alt,vvs){
+  const [W,H]=[cvs.width,cvs.height];
+  const scale=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--scale'))||1.25;
+  const margin=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--margin'))||36;
+  const gap=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--gap'))||18;
+  const plate=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--plate'))||0.3;
+  const stroke=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--stroke'))||0.3;
+  const lineextra=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--lineextra'))||10;
+  const layout=document.getElementById('layout').value;
+  const fmt=document.getElementById('format').value;
+  const u=units();
+
+  const chroma = document.getElementById('chroma').value || '#00ff00';
+  ctx.fillStyle = chroma; ctx.fillRect(0,0,W,H);
+
+  const baseValue=64*scale, label=22*scale, unit=26*scale;
+
+  if(layout==='bb'){
+    // bottom bar: three centered columns, auto-fit, overlap-safe
+    const barH = baseValue + unit + label + 16 + lineextra;
+    const yTop = H - margin - barH;
+    const xLeft = margin, barW = W - margin*2;
+
+    if(plate>0){
+      ctx.fillStyle=`rgba(0,0,0,${Math.min(.85,plate)})`;
+      const r=14;
+      ctx.beginPath();
+      ctx.moveTo(xLeft+r,yTop);
+      ctx.arcTo(xLeft+barW,yTop,xLeft+barW,yTop+barH,r);
+      ctx.arcTo(xLeft+barW,yTop+barH,xLeft,yTop+barH,r);
+      ctx.arcTo(xLeft,yTop+barH,xLeft,yTop,r);
+      ctx.arcTo(xLeft,yTop,xLeft+barW,yTop,r);
+      ctx.closePath(); ctx.fill();
+    }
+
+    const colW = barW/3;
+    const centers = [xLeft+colW*0.5, xLeft+colW*1.5, xLeft+colW*2.5];
+    const vals=conv(spd,alt,vvs);
+    const titles=['SPEED','VARIO','ALT'];
+    const values=[vals.S, vals.V, vals.A];
+    const unitsLab=[u.s,u.v,u.a];
+    for(let i=0;i<3;i++){
+      let txt = (unitsLab[i]==='m/s'||unitsLab[i]==='ft/min') ? numTxt(values[i],1,false) : numTxt(values[i],0,true);
+      let size=baseValue; ctx.font=`800 ${size}px -apple-system,system-ui,Arial`; let w=ctx.measureText(txt).width;
+      const maxW=colW-28; while(w>maxW && size>20){ size-=2; ctx.font=`800 ${size}px -apple-system,system-ui,Arial`; w=ctx.measureText(txt).width; }
+      const cx=centers[i];
+      drawText(titles[i], cx, yTop+label+2, {fill:getComputedStyle(document.documentElement).getPropertyValue('--accent')||'#00e0ff', size:label, weight:700, align:'center', outline:stroke});
+      drawText(txt, cx, yTop+label+size+2, {fill:'#fff', size, weight:800, align:'center', outline:stroke});
+      drawText(unitsLab[i], cx, yTop+label+size+unit*1.15+6, {fill:'rgba(255,255,255,.9)', size:unit, weight:600, align:'center', outline:stroke});
+    }
+    return;
+  }
+
+  // corner stacks (original behavior, but overlap-safe)
+  let blockW=W*0.42;
+  const align=layout.includes('r')?'right':'left';
+  let x0=(layout.includes('r')? W-margin-blockW : margin);
+
+  const vals=conv(spd,alt,vvs);
+  const order=document.getElementById('order').value.split(',');
+  const blocks = order.map(k=>{
+    const title = (k==='S')?'SPEED':(k==='V')?'VARIO':'ALT';
+    const val = (k==='S')? vals.S : (k==='V')? vals.V : vals.A;
+    const unitLab = (k==='S')? u.s : (k==='V')? u.v : u.a;
+    let valueText = (unitLab==='m/s'||unitLab==='ft/min') ? numTxt(val,1,false) : numTxt(val,0,true);
+    let size = baseValue; ctx.font=`800 ${size}px -apple-system,system-ui,Arial`;
+    let valWidth=ctx.measureText(valueText).width;
+    const maxWidth = blockW-28;
+    while(valWidth>maxWidth && size>20){ size-=2; ctx.font=`800 ${size}px -apple-system,system-ui,Arial`; valWidth=ctx.measureText(valueText).width; }
+    const step = size + unit*1.25 + label*1.1 + gap + lineextra;
+    return {title, valueText, unitLab, size, step};
+  });
+
+  const totalH = blocks.reduce((s,b)=>s+b.step, 0) + 14;
+  let yStart;
+  if(layout.includes('t')){
+    yStart = margin + 14;
+  }else{
+    yStart = H - margin - totalH + 14;
+  }
+
+  if(plate>0){
+    ctx.fillStyle=`rgba(0,0,0,${Math.min(.85,plate)})`;
+    const r=14;
+    ctx.beginPath();
+    ctx.moveTo(x0+r,yStart-14);
+    ctx.arcTo(x0+blockW,yStart-14,x0+blockW,yStart-14+totalH,r);
+    ctx.arcTo(x0+blockW,yStart-14+totalH,x0,yStart-14+totalH,r);
+    ctx.arcTo(x0,yStart-14+totalH,x0,yStart-14,r);
+    ctx.arcTo(x0,yStart-14,x0+blockW,yStart-14,r);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  let y = yStart;
+  for(const b of blocks){
+    const titleY = y + label;
+    const valueY = titleY + b.size;
+    const unitY  = valueY + unit*1.15;
+    const x = x0 + (align==='right'? blockW : 0);
+    drawText(b.title, x, titleY, {fill: getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#00e0ff', size:label,weight:700,align,outline:stroke});
+    drawText(b.valueText, x, valueY, {fill:'#fff',size:b.size,weight:800,align,outline:stroke});
+    if(fmt==='inline'){
+      const valWidth=ctx.measureText(b.valueText).width;
+      const shift=(align==='left'? valWidth+12 : -valWidth-12);
+      drawText(b.unitLab, x+shift, valueY, {fill:'rgba(255,255,255,.9)',size:unit,weight:600,align,outline:stroke});
+    }else{
+      drawText(b.unitLab, x, unitY, {fill:'rgba(255,255,255,.9)',size:unit,weight:600,align,outline:stroke});
+    }
+    y += b.step;
+  }
+}
+
+// ---- Build & Export ----
+let metaEl=document.getElementById('meta'), dtEl=document.getElementById('dt');
+function setMeta(rows, dtMed){ if(!rows||!rows.time||rows.time.length<2){ metaEl.textContent='길이: — · 포인트: —'; dtEl.textContent='Δt: —s'; return; } const dur=rows.time.at(-1)-rows.time[0]; metaEl.textContent=`길이: ${fmtTime(dur)} · 포인트: ${rows.time.length}`; dtEl.textContent=`Δt: ${Math.round((dtMed||1)*10)/10}s`; }
+
+const prog=document.getElementById('prog'), fill=document.getElementById('fill'), statusEl=document.getElementById('status'), etaEl=document.getElementById('eta');
+function showProg(s){ prog.style.display=s?'block':'none'; } function upd(p,label,eta){ fill.style.width=`${Math.min(100,Math.max(0,p))}%`; statusEl.textContent=label||'진행중…'; etaEl.textContent=(eta!=null)? ` · 남은시간 ${fmtTime(eta)}` : ''; }
+let rec=null, chunks=[], stopFlag=false, wake=null;
+
+async function run(mode){
+  if(!series) return;
+  stopFlag=false;
+  const [rw,rh]=document.getElementById('res').value.split('x').map(x=>+x); setRes(rw,rh); applyVars();
+  const t0=series.time[0], t1=series.time.at(-1);
+  const startSec=Math.max(0,parseFloat(document.getElementById('trimStart').value)||0);
+  const endSec=Math.max(0,parseFloat(document.getElementById('trimEnd').value)||0);
+  const tStart=t0+startSec; const tEnd=(endSec>0)?(t0+endSec):t1;
+  const rate=parseFloat(document.getElementById('rate').value)||1;
+  const fps=parseInt(document.getElementById('fps').value)||15; const dt=1/fps;
+  let idx=0; while(idx<series.time.length-1 && series.time[idx]<tStart) idx++; let nowT=tStart;
+
+  if(mode==='export'){
+    const stream=cvs.captureStream(fps);
+    const mime=(cap.mr && cap.mp4)?'video/mp4':(cap.webm?'video/webm':null);
+    if(!mime){ alert('이 기기에서는 브라우저 내 인코딩이 지원되지 않습니다. 미리보기 + 화면기록 또는 서버 렌더를 사용하세요.'); return; }
+    rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4_000_000});
+    chunks=[]; rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+    rec.onstop=()=>{ const blob=new Blob(chunks,{type:rec.mimeType}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='hud_overlay.'+(rec.mimeType.includes('mp4')?'mp4':'webm'); document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); showProg(false); };
+    rec.start(); try{ if('wakeLock' in navigator){ wake=await navigator.wakeLock.request('screen'); } }catch{}
+    showProg(true); upd(0,'렌더 시작',null);
+  }
+
+  const total=(tEnd-tStart); const startWall=performance.now()/1000;
+  function step(){
+    if(stopFlag){ if(rec && rec.state!=='inactive'){ rec.stop(); } if(wake) try{wake.release();}catch{} return; }
+    while(idx<series.time.length-2 && series.time[idx+1]<=nowT) idx++;
+    const A=series.time[idx], B=series.time[idx+1]||A+1, u=Math.min(Math.max((nowT-A)/(B-A),0),1);
+    const spd = (series.spd[idx]||0)*(1-u) + (series.spd[idx+1]||series.spd[idx]||0)*u;
+    const alt = (series.alt[idx]||0)*(1-u) + (series.alt[idx+1]||series.alt[idx]||0)*u;
+    const vvs = (series.vvs[idx]||0)*(1-u) + (series.vvs[idx+1]||series.vvs[idx]||0)*u;
+    drawHUD(spd,alt,vvs);
+    const elapsed=nowT-tStart; const wall=performance.now()/1000-startWall;
+    if(mode==='export'){ const p=elapsed/total*100; const left=(wall>0&&elapsed>0)? wall*(total/elapsed-1):null; upd(p,`렌더 ${Math.round(p)}%`,left); }
+    nowT+=dt*rate;
+    if(nowT>=tEnd-1e-6){ if(mode==='export'){ upd(100,'마무리…',0); } stop(); return; }
+    if(mode==='preview') requestAnimationFrame(step); else setTimeout(step,1000/fps);
+  }
+  step();
+  document.getElementById('stop').disabled=false; document.getElementById('preview').disabled=true; document.getElementById('export').disabled=true;
+}
+function stop(){ stopFlag=true; if(rec && rec.state!=='inactive'){ rec.stop(); } if(wake) try{wake.release();}catch{}; document.getElementById('stop').disabled=true; document.getElementById('preview').disabled=false; document.getElementById('export').disabled=false; }
+
+// ---- Bindings ----
+function rebuild(){ if(!raw) return; const d=derive(raw); series=d; setMeta(series,d.dtMed); document.getElementById('preview').disabled=false; document.getElementById('export').disabled=false; }
+['fscale','margin','gap','plate','stroke','lineextra'].forEach(id=> document.getElementById(id).addEventListener('input', ()=>{ applyVars(); }));
+['altSrc','altScale','altOffset','spdSrc','spdSmoothSec','speedCap'].forEach(id=> document.getElementById(id).addEventListener('change', rebuild));
+
+document.getElementById('file').onchange = async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const name=(f.name||'').toLowerCase(); try{
+    raw = name.endsWith('.igc')||name.endsWith('.txt') ? await parseIGC(f) : await parseGPX(f);
+  }catch{ alert('파일 해석 실패'); return; }
+  if(!raw || raw.length<2){ alert('유효한 포인트가 없습니다'); return; }
+  rebuild();
+};
+
+document.getElementById('demo').onclick = ()=>{
+  const N=180; const t0=Date.now()/1000; raw=[]; let lat=37.0, lon=127.0, alt=800;
+  for(let i=0;i<N;i++){ const t=t0+i; lat+= (Math.random()-0.5)*0.00002; lon+= 0.00012 + (Math.random()-0.5)*0.00001; alt += (Math.random()-0.5)*0.4; raw.push({t,lat,lon,altG:alt,altP:alt,gpxSpeed:null}); }
+  rebuild();
+};
+
+document.getElementById('preview').onclick=()=>run('preview');
+document.getElementById('export').onclick =()=>run('export');
+document.getElementById('stop').onclick   =stop;
+
+// ---- Chroma presets ----
+function setChroma(hex){
+  document.documentElement.style.setProperty('--bg', hex);
+  document.getElementById('chroma').value = hex;
+}
+document.getElementById('chroma').addEventListener('input', e=> setChroma(e.target.value));
+document.getElementById('presetBlue').onclick  = ()=> setChroma('#0018ff');
+document.getElementById('presetGreen').onclick = ()=> setChroma('#00ff00');
+document.getElementById('presetMag').onclick   = ()=> setChroma('#ff00ff');
+
+// init
+applyVars(); setChroma('#00ff00'); // default green for keying
+</script>
+</body>
+</html>
