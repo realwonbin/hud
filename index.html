@@ -27,6 +27,20 @@
   #fill{height:100%;width:0;background:linear-gradient(90deg,#00e0ff,#4df);transition:width .15s}
   .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .sep{width:1px;height:22px;background:#333;margin:0 6px;border-radius:1px}
+
+          /* Mobile-friendly controls */
+          #ui{transition:transform .25s ease, opacity .25s ease; max-height: 48vh; overflow:auto; padding-bottom: calc(10px + env(safe-area-inset-bottom));}
+          #ui.hidden{transform: translateY(calc(100% + env(safe-area-inset-bottom))); opacity:0; pointer-events:none;}
+          #hud.hidden{transform: translateY(-120%); opacity:0; pointer-events:none; transition:transform .25s ease, opacity .25s ease;}
+          #fab{position:fixed; right:12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index:50; width:54px; height:54px; line-height:54px; text-align:center; border-radius:999px; background:#111; color:#eee; border:1px solid #333; box-shadow:0 6px 20px rgba(0,0,0,.35); display:none; font-size:24px;}
+          #fab.show{display:block;}
+          @media (max-width: 860px){
+            input,select,button{font-size:15px;padding:5px 8px;}
+            .pill{display:none;} /* save space on phones */
+            #hud{padding:6px 8px;}
+            #prog{width:min(92vw,780px);}
+          }
+        
 </style>
 </head>
 <body>
@@ -43,8 +57,12 @@
     <button id="preview" disabled>미리보기</button>
     <button id="export" disabled>MP4/WEBM 내보내기</button>
     <button id="stop" disabled>정지</button>
+  
+        <button id="toggleUI">패널 접기</button>
+        <button id="fullscreen">전체화면</button>
+    
+    </div>
   </div>
-</div>
 
 <div id="prog">
   <div><b id="status">준비중…</b> <span id="eta"></span></div>
@@ -411,8 +429,54 @@ document.getElementById('presetBlue').onclick  = ()=> setChroma('#0018ff');
 document.getElementById('presetGreen').onclick = ()=> setChroma('#00ff00');
 document.getElementById('presetMag').onclick   = ()=> setChroma('#ff00ff');
 
+
+    // ---- Mobile UI toggles ----
+    const uiPanel = document.getElementById('ui');
+    const hudBar  = document.getElementById('hud');
+    const fab     = document.getElementById('fab');
+    const btnToggle = document.getElementById('toggleUI');
+    const btnFull   = document.getElementById('fullscreen');
+
+    function showFab(show){ if(fab) fab.classList.toggle('show', !!show); }
+
+    function toggleUI(){
+      if(!uiPanel) return;
+      const hidden = uiPanel.classList.toggle('hidden');
+      if(hidden && hudBar && !hudBar.classList.contains('hidden')){
+        showFab(true);
+      }else if(!hidden && hudBar && !hudBar.classList.contains('hidden')){
+        showFab(false);
+      }
+    }
+    function enterFull(){
+      if(uiPanel) uiPanel.classList.add('hidden');
+      if(hudBar)  hudBar.classList.add('hidden');
+      showFab(true);
+    }
+    function exitFull(){
+      if(hudBar)  hudBar.classList.remove('hidden');
+      if(uiPanel) uiPanel.classList.remove('hidden');
+      showFab(false);
+    }
+    if(btnToggle) btnToggle.addEventListener('click', toggleUI);
+    if(btnFull)   btnFull.addEventListener('click', ()=>{
+      if(hudBar && hudBar.classList.contains('hidden')) exitFull(); else enterFull();
+    });
+    if(fab) fab.addEventListener('click', ()=>{
+      if(hudBar && hudBar.classList.contains('hidden')) exitFull();
+      else toggleUI();
+    });
+
+    // Start compact on small screens
+    if(window.matchMedia && window.matchMedia('(max-width: 860px)').matches){
+      if(uiPanel) uiPanel.classList.add('hidden');
+      showFab(true);
+    }
+    
 // init
 applyVars(); setChroma('#00ff00'); // default green for keying
 </script>
+
+<div id="fab" title="설정 열기">⚙️</div>
 </body>
 </html>
