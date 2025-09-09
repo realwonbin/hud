@@ -1,46 +1,57 @@
 <!doctype html>
-<html>
+<html lang="ko">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
-<title>IGC/GPX HUD – Ultra (Chroma+LayoutSafe, bb-fix)</title>
+<title>IGC/GPX HUD — Ultra Final (rAF-timing, Turbo, Mobile)</title>
 <style>
   :root{
-    --bg:#000000;       /* chroma-key background */
-    --fg:#ffffff;
+    --bg:#00ff00;   /* 크로마키 배경색(기본 그린) */
     --accent:#00e0ff;
     --scale:1.25;
     --margin:36px;
     --gap:18;
-    --plate:.3;
-    --stroke:.3;
-    --lineextra:10;     /* extra line gap pixels to prevent overlap */
+    --plate:.3;     /* 0..0.5 (플레이트 불투명도) */
+    --stroke:.3;    /* 0..0.6 (외곽선 강도) */
+    --lineextra:10; /* 행간 보정(px) */
   }
   html,body{margin:0;height:100%;background:var(--bg);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",Segoe UI,Roboto,Arial}
   #c{position:fixed;inset:0;display:block;background:var(--bg)}
-  #ui{position:fixed;left:0;right:0;bottom:0;padding:10px 12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:rgba(0,0,0,.45);backdrop-filter:blur(6px);z-index:30;color:#ddd}
-  input,select,button{font-size:16px;padding:6px 9px;border-radius:10px;border:1px solid #444;background:#111;color:#eee}
-  .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;background:#111;border:1px solid #333}
-  #hud{position:fixed;left:0;right:0;top:0;padding:8px 12px;color:#bbb;background:linear-gradient(180deg,rgba(0,0,0,.45),rgba(0,0,0,0));z-index:30;display:flex;justify-content:space-between;align-items:center}
-  #prog{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(64px + env(safe-area-inset-bottom));width:min(90vw,720px);padding:10px;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);border-radius:14px;color:#eee;z-index:40;display:none}
+  /* 상단 HUD 바 */
+  #hud{position:fixed;left:0;right:0;top:0;padding:8px 12px;z-index:30;
+       color:#bbb;background:linear-gradient(180deg,rgba(0,0,0,.45),rgba(0,0,0,0));
+       display:flex;justify-content:space-between;align-items:center}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;background:#111;border:1px solid #333;color:#ddd}
+  /* 진행 박스 */
+  #prog{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(64px + env(safe-area-inset-bottom));
+        width:min(90vw,720px);padding:10px;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);
+        border-radius:14px;color:#eee;z-index:40;display:none}
   #bar{height:8px;background:#222;border-radius:6px;overflow:hidden;margin-top:6px}
   #fill{height:100%;width:0;background:linear-gradient(90deg,#00e0ff,#4df);transition:width .15s}
-  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  /* 설정 패널 */
+  #ui{position:fixed;left:0;right:0;bottom:0;padding:10px 12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+      background:rgba(0,0,0,.45);backdrop-filter:blur(6px);z-index:30;color:#ddd;
+      transition:transform .25s ease, opacity .25s ease;max-height:48vh;overflow:auto;
+      padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  #ui.hidden{transform:translateY(calc(100% + env(safe-area-inset-bottom)));opacity:0;pointer-events:none;}
+  input,select,button{font-size:16px;padding:6px 9px;border-radius:10px;border:1px solid #444;background:#111;color:#eee}
   .sep{width:1px;height:22px;background:#333;margin:0 6px;border-radius:1px}
-
-          /* Mobile-friendly controls */
-          #ui{transition:transform .25s ease, opacity .25s ease; max-height: 48vh; overflow:auto; padding-bottom: calc(10px + env(safe-area-inset-bottom));}
-          #ui.hidden{transform: translateY(calc(100% + env(safe-area-inset-bottom))); opacity:0; pointer-events:none;}
-          #hud.hidden{transform: translateY(-120%); opacity:0; pointer-events:none; transition:transform .25s ease, opacity .25s ease;}
-          #fab{position:fixed; right:12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index:50; width:54px; height:54px; line-height:54px; text-align:center; border-radius:999px; background:#111; color:#eee; border:1px solid #333; box-shadow:0 6px 20px rgba(0,0,0,.35); display:none; font-size:24px;}
-          #fab.show{display:block;}
-          @media (max-width: 860px){
-            input,select,button{font-size:15px;padding:5px 8px;}
-            .pill{display:none;} /* save space on phones */
-            #hud{padding:6px 8px;}
-            #prog{width:min(92vw,780px);}
-          }
-        
+  /* FAB */
+  #fab{position:fixed; right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); z-index:50;
+       width:54px;height:54px;line-height:54px;text-align:center;border-radius:999px;background:#111;color:#eee;
+       border:1px solid #333; box-shadow:0 6px 20px rgba(0,0,0,.35); display:none; font-size:24px;}
+  #fab.show{display:block;}
+  /* 터보 노트 */
+  #noteTurbo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(8px + env(safe-area-inset-bottom));
+             background:rgba(0,0,0,.55);color:#eee;padding:6px 10px;border-radius:10px;font-size:12px;z-index:60;display:none}
+  /* 모바일 최적화 */
+  @media (max-width: 860px){
+    input,select,button{font-size:15px;padding:5px 8px}
+    .pill{display:none}
+    #hud{padding:6px 8px}
+    #prog{width:min(92vw,780px)}
+  }
 </style>
 </head>
 <body>
@@ -57,12 +68,10 @@
     <button id="preview" disabled>미리보기</button>
     <button id="export" disabled>MP4/WEBM 내보내기</button>
     <button id="stop" disabled>정지</button>
-  
-        <button id="toggleUI">패널 접기</button>
-        <button id="fullscreen">전체화면</button>
-    
-    </div>
+    <button id="toggleUI">패널 접기</button>
+    <button id="fullscreen">전체화면</button>
   </div>
+</div>
 
 <div id="prog">
   <div><b id="status">준비중…</b> <span id="eta"></span></div>
@@ -73,7 +82,11 @@
   <label>파일(IGC/GPX) <input id="file" type="file" accept=".igc,.gpx,text/plain,application/gpx+xml"/></label>
   <span class="sep"></span>
   <label>레이아웃
-    <select id="layout"><option value="lb" selected>좌하</option><option value="rb">우하</option><option value="lt">좌상</option><option value="rt">우상</option><option value="bb">하단 바</option></select>
+    <select id="layout">
+      <option value="lb">좌하</option><option value="rb">우하</option>
+      <option value="lt">좌상</option><option value="rt">우상</option>
+      <option value="bb" selected>하단 바</option>
+    </select>
   </label>
   <label>표시형식
     <select id="format"><option value="stack" selected>스택</option><option value="inline">인라인</option></select>
@@ -107,10 +120,10 @@
   <label>속도 상한(km/h) <input id="speedCap" type="number" value="120" min="10" max="300" step="5" style="width:6em"/></label>
   <span class="sep"></span>
   <label>재생속도
-    <select id="rate"><option>1.0</option><option>0.5</option><option>2.0</option></select>
+    <select id="rate"><option>1.0</option><option>0.5</option><option selected>2.0</option><option>4.0</option></select>
   </label>
   <label>FPS
-    <select id="fps"><option>10</option><option selected>15</option><option>20</option><option>30</option></select>
+    <select id="fps"><option>10</option><option>15</option><option>20</option><option selected>30</option><option>60</option></select>
   </label>
   <label>해상도
     <select id="res"><option value="1280x720">1280×720</option><option value="1920x1080" selected>1920×1080</option><option value="1080x1080">1080×1080</option></select>
@@ -124,22 +137,34 @@
   <button id="presetBlue">블루</button>
   <button id="presetGreen">그린</button>
   <button id="presetMag">마젠타</button>
+
+  <!-- 속도/부하 단축 -->
+  <span class="sep"></span>
+  <label>비트레이트(Mbps) <input id="vbit" type="number" value="4" min="1" max="12" step="1" style="width:4.5em"/></label>
+  <label><input id="lowload" type="checkbox"/> 저부하 모드</label>
+  <span class="sep"></span>
+  <button id="turbo2x" title="2배속 내보내기 → LumaFusion 0.5×">터보 2×</button>
+  <button id="turbo4x" title="4배속 내보내기 → LumaFusion 0.25×">터보 4×</button>
+  <button id="turboReset">기본</button>
 </section>
 
+<div id="fab" title="설정 열기">⚙️</div>
+<div id="noteTurbo">터보 모드: 내보낸 후 LumaFusion에서 속도를 되돌리세요.</div>
+
 <script>
-// ---- Capability check ----
+/* 기능 체크 */
 const cap = {capture: !!HTMLCanvasElement.prototype.captureStream, mr: !!window.MediaRecorder, mp4:false, webm:false};
 if(cap.mr){ cap.mp4 = MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('video/mp4'); cap.webm = MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('video/webm'); }
 document.getElementById('caps').textContent = `캡처: ${cap.capture?'OK':'NO'} · 인코더: ${cap.mr? (cap.mp4?'MP4':(cap.webm?'WEBM':'—')):'—'}`;
 
-// ---- Utils ----
+/* 유틸 */
 const toRad=x=>x*Math.PI/180;
 function haversine(lat1,lon1,lat2,lon2){ const R=6371000; const dLat=toRad(lat2-lat1), dLon=toRad(lon2-lon1); const a=Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2; return 2*R*Math.asin(Math.sqrt(a)); }
 const movAvg=(arr,w=1)=>{ if(w<=1||!Number.isFinite(w)) return arr.slice(); const o=[],q=[]; let s=0; for(let i=0;i<arr.length;i++){ q.push(arr[i]); s+=arr[i]; if(q.length>w){ s-=q.shift(); } o.push(s/Math.min(q.length,w)); } return o; };
 function fmtTime(s){ s=Math.max(0,Math.round(s)); const m=Math.floor(s/60); const ss=String(s%60).padStart(2,'0'); return `${m}:${ss}`; }
 function median(a){ const b=a.slice().sort((x,y)=>x-y); const m=Math.floor(b.length/2); return b.length%2?b[m]:(b[m-1]+b[m])/2; }
 
-// ---- Parsers ----
+/* 파서 */
 async function parseGPX(file){
   const xmlText=await file.text();
   const doc=new DOMParser().parseFromString(xmlText,"application/xml");
@@ -180,7 +205,7 @@ async function parseIGC(file){
   rows.sort((a,b)=>a.t-b.t); return rows;
 }
 
-// ---- Derive with options ----
+/* 파생값 */
 let raw=null, series=null;
 function derive(rows){
   const src=document.getElementById('altSrc').value;
@@ -188,17 +213,29 @@ function derive(rows){
   const offset=parseFloat(document.getElementById('altOffset').value)||0;
   const spdSrc=document.getElementById('spdSrc').value;
   const spdCap=parseFloat(document.getElementById('speedCap').value)||120;
+
   // altitude
   let alt = rows.map(r => (src==='gps')? r.altG : (src==='press')? r.altP : (Number.isFinite(r.altG)? r.altG : r.altP));
   let scale=1;
-  if(scaleSel==='auto'){ const med=median(alt); if(med>100000) scale=0.01; else if(med>20000) scale=0.1; const diffs=[]; for(let i=1;i<alt.length;i++) diffs.push(Math.abs(alt[i]-alt[i-1])); const dmed=median(diffs)||0; if(scale===1 && dmed>80) scale=(med>10000?0.1:0.01);} else { scale=parseFloat(scaleSel); }
+  if(scaleSel==='auto'){
+    const med=median(alt);
+    if(med>100000) scale=0.01; else if(med>20000) scale=0.1;
+    const diffs=[]; for(let i=1;i<alt.length;i++) diffs.push(Math.abs(alt[i]-alt[i-1]));
+    const dmed=median(diffs)||0;
+    if(scale===1 && dmed>80) scale=(med>10000?0.1:0.01);
+  } else { scale=parseFloat(scaleSel); }
   alt = alt.map(x=>x*scale + offset);
+
   // speed
   const time = rows.map(r=>r.t);
   const diffs = []; for(let i=1;i<time.length;i++) diffs.push(time[i]-time[i-1]); const dtMed = median(diffs)||1;
   let spdRaw = new Array(rows.length).fill(0);
+
   if(spdSrc==='gpx' && rows.some(r=>r.gpxSpeed!=null)){
-    for(let i=0;i<rows.length;i++){ const v = rows[i].gpxSpeed; spdRaw[i] = (v!=null && isFinite(v)) ? v*3.6 : (i>0? spdRaw[i-1]:0); } // m/s -> km/h
+    for(let i=0;i<rows.length;i++){
+      const v = rows[i].gpxSpeed; // m/s
+      spdRaw[i] = (v!=null && isFinite(v)) ? v*3.6 : (i>0? spdRaw[i-1]:0);
+    }
   }else{
     for(let i=1;i<rows.length;i++){
       const dt=time[i]-time[i-1]; const d=haversine(rows[i-1].lat,rows[i-1].lon,rows[i].lat,rows[i].lon);
@@ -206,16 +243,17 @@ function derive(rows){
       spdRaw[i] = Math.min(spdCap, v);
     }
   }
-  // smoothing in seconds -> window length
+
   const smoothSec = Math.max(0, parseFloat(document.getElementById('spdSmoothSec').value)||0);
   const w = Math.max(1, Math.round(smoothSec / dtMed));
   const spd = movAvg(spdRaw, w);
-  // vario
+
+  // vario (m/s 기준)
   const vvs = new Array(rows.length).fill(0); for(let i=1;i<rows.length;i++){ const dt=time[i]-time[i-1]; vvs[i]=(dt>0)? (alt[i]-alt[i-1])/dt : vvs[i-1]; }
   return {time, spd, alt, vvs, dtMed};
 }
 
-// ---- Canvas + dynamic-safe layout with 'bb' bottom-bar ----
+/* 캔버스 렌더 */
 const cvs=document.getElementById('c'), ctx=cvs.getContext('2d');
 function setRes(w,h){ cvs.width=w; cvs.height=h; }
 function applyVars(){
@@ -243,20 +281,20 @@ function drawHUD(spd,alt,vvs){
   const fmt=document.getElementById('format').value;
   const u=units();
 
+  // 배경(크로마키 색)
   const chroma = document.getElementById('chroma').value || '#00ff00';
   ctx.fillStyle = chroma; ctx.fillRect(0,0,W,H);
 
   const baseValue=64*scale, label=22*scale, unit=26*scale;
 
   if(layout==='bb'){
-    // bottom bar: three centered columns, auto-fit, overlap-safe
+    // 하단 바: 3칸, 중앙 정렬, 글자폭 자동맞춤
     const barH = baseValue + unit + label + 16 + lineextra;
     const yTop = H - margin - barH;
     const xLeft = margin, barW = W - margin*2;
 
     if(plate>0){
-      ctx.fillStyle=`rgba(0,0,0,${Math.min(.85,plate)})`;
-      const r=14;
+      ctx.fillStyle=`rgba(0,0,0,${Math.min(.85,plate)})`; const r=14;
       ctx.beginPath();
       ctx.moveTo(xLeft+r,yTop);
       ctx.arcTo(xLeft+barW,yTop,xLeft+barW,yTop+barH,r);
@@ -284,7 +322,7 @@ function drawHUD(spd,alt,vvs){
     return;
   }
 
-  // corner stacks (original behavior, but overlap-safe)
+  // 코너 스택(좌/우, 상/하)
   let blockW=W*0.42;
   const align=layout.includes('r')?'right':'left';
   let x0=(layout.includes('r')? W-margin-blockW : margin);
@@ -305,24 +343,17 @@ function drawHUD(spd,alt,vvs){
   });
 
   const totalH = blocks.reduce((s,b)=>s+b.step, 0) + 14;
-  let yStart;
-  if(layout.includes('t')){
-    yStart = margin + 14;
-  }else{
-    yStart = H - margin - totalH + 14;
-  }
+  let yStart = layout.includes('t') ? (margin + 14) : (H - margin - totalH + 14);
 
   if(plate>0){
-    ctx.fillStyle=`rgba(0,0,0,${Math.min(.85,plate)})`;
-    const r=14;
+    ctx.fillStyle=`rgba(0,0,0,${Math.min(.85,plate)})`; const r=14;
     ctx.beginPath();
     ctx.moveTo(x0+r,yStart-14);
     ctx.arcTo(x0+blockW,yStart-14,x0+blockW,yStart-14+totalH,r);
     ctx.arcTo(x0+blockW,yStart-14+totalH,x0,yStart-14+totalH,r);
     ctx.arcTo(x0,yStart-14+totalH,x0,yStart-14,r);
     ctx.arcTo(x0,yStart-14,x0+blockW,yStart-14,r);
-    ctx.closePath();
-    ctx.fill();
+    ctx.closePath(); ctx.fill();
   }
 
   let y = yStart;
@@ -331,7 +362,7 @@ function drawHUD(spd,alt,vvs){
     const valueY = titleY + b.size;
     const unitY  = valueY + unit*1.15;
     const x = x0 + (align==='right'? blockW : 0);
-    drawText(b.title, x, titleY, {fill: getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#00e0ff', size:label,weight:700,align,outline:stroke});
+    drawText(b.title, x, titleY, {fill:getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#00e0ff', size:label,weight:700,align,outline:stroke});
     drawText(b.valueText, x, valueY, {fill:'#fff',size:b.size,weight:800,align,outline:stroke});
     if(fmt==='inline'){
       const valWidth=ctx.measureText(b.valueText).width;
@@ -344,62 +375,83 @@ function drawHUD(spd,alt,vvs){
   }
 }
 
-// ---- Build & Export ----
+/* 메타/프로그레스 */
 let metaEl=document.getElementById('meta'), dtEl=document.getElementById('dt');
 function setMeta(rows, dtMed){ if(!rows||!rows.time||rows.time.length<2){ metaEl.textContent='길이: — · 포인트: —'; dtEl.textContent='Δt: —s'; return; } const dur=rows.time.at(-1)-rows.time[0]; metaEl.textContent=`길이: ${fmtTime(dur)} · 포인트: ${rows.time.length}`; dtEl.textContent=`Δt: ${Math.round((dtMed||1)*10)/10}s`; }
 
 const prog=document.getElementById('prog'), fill=document.getElementById('fill'), statusEl=document.getElementById('status'), etaEl=document.getElementById('eta');
 function showProg(s){ prog.style.display=s?'block':'none'; } function upd(p,label,eta){ fill.style.width=`${Math.min(100,Math.max(0,p))}%`; statusEl.textContent=label||'진행중…'; etaEl.textContent=(eta!=null)? ` · 남은시간 ${fmtTime(eta)}` : ''; }
+
+/* 내보내기 + 정확 타이밍 루프 */
 let rec=null, chunks=[], stopFlag=false, wake=null;
+let lastTS=null, tStart=0, tEnd=0, startWall=0, nowT=0, idx=0, fps=30, rate=2.0;
+
+function step(ts){
+  if(stopFlag){ if(rec && rec.state!=='inactive'){ rec.stop(); } if(wake) try{wake.release();}catch{} return; }
+  if(lastTS==null) lastTS = ts || performance.now();
+  const dtWall = Math.min(0.25, ((ts || performance.now()) - lastTS) / 1000); // 초
+  lastTS = ts || performance.now();
+  nowT += dtWall * rate; // 실제 경과시간 기반 진행 → 총 길이 정밀
+
+  while(idx < series.time.length - 2 && series.time[idx + 1] <= nowT) idx++;
+  const A = series.time[idx], B = series.time[idx + 1] || A + 1, u = Math.min(Math.max((nowT - A) / (B - A), 0), 1);
+  const spd = (series.spd[idx] || 0) * (1 - u) + (series.spd[idx + 1] || series.spd[idx] || 0) * u;
+  const alt = (series.alt[idx] || 0) * (1 - u) + (series.alt[idx + 1] || series.alt[idx] || 0) * u;
+  const vvs = (series.vvs[idx] || 0) * (1 - u) + (series.vvs[idx + 1] || series.vvs[idx] || 0) * u;
+
+  drawHUD(spd, alt, vvs);
+
+  const elapsed = nowT - tStart;
+  const total = (tEnd - tStart);
+  const wallElapsed = performance.now()/1000 - startWall;
+  const left = (elapsed > 0) ? wallElapsed * (total/elapsed - 1) : null;
+  if(rec) { upd(elapsed / total * 100, `렌더 ${Math.round(elapsed / total * 100)}%`, left); }
+
+  if(nowT >= tEnd - 1e-6){ if(rec){ upd(100,'마무리…',0); } stop(); return; }
+  requestAnimationFrame(step); // 캡처는 captureStream(fps)가 프레임레이트 제한
+}
 
 async function run(mode){
   if(!series) return;
   stopFlag=false;
-  const [rw,rh]=document.getElementById('res').value.split('x').map(x=>+x); setRes(rw,rh); applyVars();
+  const resSel = document.getElementById('res').value.split('x').map(x=>+x);
+  setRes(resSel[0], resSel[1]); applyVars();
+
   const t0=series.time[0], t1=series.time.at(-1);
   const startSec=Math.max(0,parseFloat(document.getElementById('trimStart').value)||0);
   const endSec=Math.max(0,parseFloat(document.getElementById('trimEnd').value)||0);
-  const tStart=t0+startSec; const tEnd=(endSec>0)?(t0+endSec):t1;
-  const rate=parseFloat(document.getElementById('rate').value)||1;
-  const fps=parseInt(document.getElementById('fps').value)||15; const dt=1/fps;
-  let idx=0; while(idx<series.time.length-1 && series.time[idx]<tStart) idx++; let nowT=tStart;
+  tStart=t0+startSec; tEnd=(endSec>0)?(t0+endSec):t1;
+
+  rate=parseFloat(document.getElementById('rate').value)||1;
+  fps=parseInt(document.getElementById('fps').value)||30;
+  idx=0; while(idx<series.time.length-1 && series.time[idx]<tStart) idx++; nowT=tStart;
+  lastTS=null; startWall=performance.now()/1000;
 
   if(mode==='export'){
     const stream=cvs.captureStream(fps);
     const mime=(cap.mr && cap.mp4)?'video/mp4':(cap.webm?'video/webm':null);
     if(!mime){ alert('이 기기에서는 브라우저 내 인코딩이 지원되지 않습니다. 미리보기 + 화면기록 또는 서버 렌더를 사용하세요.'); return; }
-    rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4_000_000});
+    const vbit = parseInt((document.getElementById('vbit')?.value)||'4',10);
+    rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond: vbit*1000*1000});
     chunks=[]; rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
     rec.onstop=()=>{ const blob=new Blob(chunks,{type:rec.mimeType}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='hud_overlay.'+(rec.mimeType.includes('mp4')?'mp4':'webm'); document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); showProg(false); };
     rec.start(); try{ if('wakeLock' in navigator){ wake=await navigator.wakeLock.request('screen'); } }catch{}
     showProg(true); upd(0,'렌더 시작',null);
+  } else {
+    rec=null; showProg(false);
   }
 
-  const total=(tEnd-tStart); const startWall=performance.now()/1000;
-  function step(){
-    if(stopFlag){ if(rec && rec.state!=='inactive'){ rec.stop(); } if(wake) try{wake.release();}catch{} return; }
-    while(idx<series.time.length-2 && series.time[idx+1]<=nowT) idx++;
-    const A=series.time[idx], B=series.time[idx+1]||A+1, u=Math.min(Math.max((nowT-A)/(B-A),0),1);
-    const spd = (series.spd[idx]||0)*(1-u) + (series.spd[idx+1]||series.spd[idx]||0)*u;
-    const alt = (series.alt[idx]||0)*(1-u) + (series.alt[idx+1]||series.alt[idx]||0)*u;
-    const vvs = (series.vvs[idx]||0)*(1-u) + (series.vvs[idx+1]||series.vvs[idx]||0)*u;
-    drawHUD(spd,alt,vvs);
-    const elapsed=nowT-tStart; const wall=performance.now()/1000-startWall;
-    if(mode==='export'){ const p=elapsed/total*100; const left=(wall>0&&elapsed>0)? wall*(total/elapsed-1):null; upd(p,`렌더 ${Math.round(p)}%`,left); }
-    nowT+=dt*rate;
-    if(nowT>=tEnd-1e-6){ if(mode==='export'){ upd(100,'마무리…',0); } stop(); return; }
-    if(mode==='preview') requestAnimationFrame(step); else setTimeout(step,1000/fps);
-  }
-  step();
   document.getElementById('stop').disabled=false; document.getElementById('preview').disabled=true; document.getElementById('export').disabled=true;
+  requestAnimationFrame(step);
 }
 function stop(){ stopFlag=true; if(rec && rec.state!=='inactive'){ rec.stop(); } if(wake) try{wake.release();}catch{}; document.getElementById('stop').disabled=true; document.getElementById('preview').disabled=false; document.getElementById('export').disabled=false; }
 
-// ---- Bindings ----
+/* 재생/파생 재구성 */
 function rebuild(){ if(!raw) return; const d=derive(raw); series=d; setMeta(series,d.dtMed); document.getElementById('preview').disabled=false; document.getElementById('export').disabled=false; }
 ['fscale','margin','gap','plate','stroke','lineextra'].forEach(id=> document.getElementById(id).addEventListener('input', ()=>{ applyVars(); }));
 ['altSrc','altScale','altOffset','spdSrc','spdSmoothSec','speedCap'].forEach(id=> document.getElementById(id).addEventListener('change', rebuild));
 
+/* 파일/데모 */
 document.getElementById('file').onchange = async e=>{
   const f=e.target.files[0]; if(!f) return;
   const name=(f.name||'').toLowerCase(); try{
@@ -408,75 +460,78 @@ document.getElementById('file').onchange = async e=>{
   if(!raw || raw.length<2){ alert('유효한 포인트가 없습니다'); return; }
   rebuild();
 };
-
 document.getElementById('demo').onclick = ()=>{
-  const N=180; const t0=Date.now()/1000; raw=[]; let lat=37.0, lon=127.0, alt=800;
+  const N=98*60; const t0=Date.now()/1000; raw=[]; let lat=37.0, lon=127.0, alt=800;
   for(let i=0;i<N;i++){ const t=t0+i; lat+= (Math.random()-0.5)*0.00002; lon+= 0.00012 + (Math.random()-0.5)*0.00001; alt += (Math.random()-0.5)*0.4; raw.push({t,lat,lon,altG:alt,altP:alt,gpxSpeed:null}); }
   rebuild();
 };
 
+/* 버튼 */
 document.getElementById('preview').onclick=()=>run('preview');
 document.getElementById('export').onclick =()=>run('export');
 document.getElementById('stop').onclick   =stop;
 
-// ---- Chroma presets ----
-function setChroma(hex){
-  document.documentElement.style.setProperty('--bg', hex);
-  document.getElementById('chroma').value = hex;
-}
+/* 크로마 프리셋 */
+function setChroma(hex){ document.documentElement.style.setProperty('--bg', hex); document.getElementById('chroma').value = hex; }
 document.getElementById('chroma').addEventListener('input', e=> setChroma(e.target.value));
 document.getElementById('presetBlue').onclick  = ()=> setChroma('#0018ff');
 document.getElementById('presetGreen').onclick = ()=> setChroma('#00ff00');
 document.getElementById('presetMag').onclick   = ()=> setChroma('#ff00ff');
 
+/* 터보/저부하/노트 */
+const elVbit   = document.getElementById('vbit');
+const elLow    = document.getElementById('lowload');
+const elT2     = document.getElementById('turbo2x');
+const elT4     = document.getElementById('turbo4x');
+const elTReset = document.getElementById('turboReset');
+const elNote   = document.getElementById('noteTurbo');
 
-    // ---- Mobile UI toggles ----
-    const uiPanel = document.getElementById('ui');
-    const hudBar  = document.getElementById('hud');
-    const fab     = document.getElementById('fab');
-    const btnToggle = document.getElementById('toggleUI');
-    const btnFull   = document.getElementById('fullscreen');
+function showNote(msg, ms=2500){
+  if(!elNote) return;
+  elNote.textContent = msg || '터보 모드: 내보낸 후 LumaFusion에서 속도를 되돌리세요.';
+  elNote.style.display='block';
+  setTimeout(()=>{ elNote.style.display='none'; }, ms);
+}
+if(elLow){
+  elLow.addEventListener('change', ()=>{
+    const plate = document.getElementById('plate');
+    const stroke= document.getElementById('stroke');
+    const format= document.getElementById('format');
+    if(plate && stroke && format){
+      if(elLow.checked){ plate.value = 0; stroke.value= 0.15; format.value = 'inline'; }
+      else{ plate.value = 0.3; stroke.value= 0.3; format.value = 'stack'; }
+      if(typeof applyVars==='function') applyVars();
+    }
+  });
+}
+function setTurbo(mult){
+  const fpsSel = document.getElementById('fps');
+  const rateSel= document.getElementById('rate');
+  if(fpsSel) fpsSel.value = '30'; // 프레임 밀도 유지
+  if(rateSel) rateSel.value = String(mult.toFixed(1));
+  showNote(`터보 ${mult}×: 내보낸 후 LumaFusion에서 ${Math.round(100/mult)}% 속도로 되돌리세요.`);
+}
+if(elT2) elT2.addEventListener('click', ()=> setTurbo(2.0));
+if(elT4) elT4.addEventListener('click', ()=> setTurbo(4.0));
+if(elTReset) elTReset.addEventListener('click', ()=>{ const fpsSel=document.getElementById('fps'); const rateSel=document.getElementById('rate'); if(fpsSel) fpsSel.value='15'; if(rateSel) rateSel.value='1.0'; showNote('기본 속도로 복귀'); });
 
-    function showFab(show){ if(fab) fab.classList.toggle('show', !!show); }
+/* 모바일 토글 & 전체화면 */
+const uiPanel = document.getElementById('ui');
+const hudBar  = document.getElementById('hud');
+const fab     = document.getElementById('fab');
+const btnToggle = document.getElementById('toggleUI');
+const btnFull   = document.getElementById('fullscreen');
+function showFab(show){ if(fab) fab.classList.toggle('show', !!show); }
+function toggleUI(){ const hidden = uiPanel.classList.toggle('hidden'); if(hidden && !hudBar.classList.contains('hidden')) showFab(true); else if(!hidden && !hudBar.classList.contains('hidden')) showFab(false); }
+function enterFull(){ uiPanel.classList.add('hidden'); hudBar.classList.add('hidden'); showFab(true); }
+function exitFull(){ hudBar.classList.remove('hidden'); uiPanel.classList.remove('hidden'); showFab(false); }
+if(btnToggle) btnToggle.addEventListener('click', toggleUI);
+if(btnFull)   btnFull.addEventListener('click', ()=>{ if(hudBar.classList.contains('hidden')) exitFull(); else enterFull(); });
+if(fab) fab.addEventListener('click', ()=>{ if(hudBar.classList.contains('hidden')) exitFull(); else toggleUI(); });
+if(window.matchMedia && window.matchMedia('(max-width: 860px)').matches){ uiPanel.classList.add('hidden'); showFab(true); }
 
-    function toggleUI(){
-      if(!uiPanel) return;
-      const hidden = uiPanel.classList.toggle('hidden');
-      if(hidden && hudBar && !hudBar.classList.contains('hidden')){
-        showFab(true);
-      }else if(!hidden && hudBar && !hudBar.classList.contains('hidden')){
-        showFab(false);
-      }
-    }
-    function enterFull(){
-      if(uiPanel) uiPanel.classList.add('hidden');
-      if(hudBar)  hudBar.classList.add('hidden');
-      showFab(true);
-    }
-    function exitFull(){
-      if(hudBar)  hudBar.classList.remove('hidden');
-      if(uiPanel) uiPanel.classList.remove('hidden');
-      showFab(false);
-    }
-    if(btnToggle) btnToggle.addEventListener('click', toggleUI);
-    if(btnFull)   btnFull.addEventListener('click', ()=>{
-      if(hudBar && hudBar.classList.contains('hidden')) exitFull(); else enterFull();
-    });
-    if(fab) fab.addEventListener('click', ()=>{
-      if(hudBar && hudBar.classList.contains('hidden')) exitFull();
-      else toggleUI();
-    });
-
-    // Start compact on small screens
-    if(window.matchMedia && window.matchMedia('(max-width: 860px)').matches){
-      if(uiPanel) uiPanel.classList.add('hidden');
-      showFab(true);
-    }
-    
-// init
-applyVars(); setChroma('#00ff00'); // default green for keying
+/* init */
+applyVars(); setChroma('#00ff00'); setRes(1920,1080);
 </script>
-
-<div id="fab" title="설정 열기">⚙️</div>
 </body>
 </html>
